@@ -2,7 +2,7 @@
   "use strict";
   var D = window.DEMO, NOW = Date.now(), DAY = 864e5;
   var P = {}; D.projects.forEach(function (p) { P[p.id] = p; });
-  var state = { proj: "", who: "", coll: { done: true } };
+  var state = { proj: "", who: "", act: "", coll: { done: true } };
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
@@ -169,13 +169,63 @@
       '<div class="sec"><h2>Rules checked before anything is sent or committed</h2><p>Two gates run the same rules as code.</p>' + diagram(P.rules.diagram) + "</div>";
   }
 
+  /* ---------- routines ---------- */
+  var rF = "", rO = "";
+  function renderRoutines() {
+    var R = D.routines, owners = Array.from(new Set(R.map(function (r) { return r[1]; }))).sort();
+    var runs = ["Grok routine", "GitHub Action", "Script"], cnt = {}; R.forEach(function (r) { cnt[r[4]] = (cnt[r[4]] || 0) + 1; });
+    var rows = R.filter(function (r) { return (!rF || r[4] === rF) && (!rO || r[1] === rO); });
+    $("#panel-routines").innerHTML = '<div class="bd-head"><h1>Routines</h1><span class="bd-st">' + R.length + " routines · " + R.filter(function (r) { return r[5] === "live"; }).length + " live · moving to code</span></div>" +
+      '<div class="bar" role="group" aria-label="Filter by runs-on"><span class="bar-label">Runs on</span><button type="button" class="pill" data-rf="" aria-pressed="' + (rF === "") + '">All <b>' + R.length + "</b></button>" +
+      runs.map(function (s) { return '<button type="button" class="pill" data-rf="' + s + '" aria-pressed="' + (rF === s) + '">' + s + " <b>" + (cnt[s] || 0) + "</b></button>"; }).join("") + "</div>" +
+      '<div class="bar" role="group" aria-label="Filter by owner"><span class="bar-label">Owner</span><button type="button" class="pill" data-ro="" aria-pressed="' + (rO === "") + '">All</button>' +
+      owners.map(function (o) { return '<button type="button" class="pill" data-ro="' + esc(o) + '" aria-pressed="' + (rO === o) + '">' + esc(o) + "</button>"; }).join("") + "</div>" +
+      '<div class="sec"><p>Many Grok routines are paused on purpose: each is being converted to a GitHub Action or a zero-token script. Times are local, sample-level detail only.</p><div class="tscroll"><table><thead><tr><th scope="col">Routine</th><th scope="col">Owner</th><th scope="col">Trigger</th><th scope="col">Purpose</th><th scope="col">Runs on</th><th scope="col">Status</th></tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + "</th><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td><td>" + esc(r[4]) + '</td><td class="rs-' + r[5] + '">' + r[5] + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+  }
+  $("#panel-routines").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-rf],[data-ro]"); if (!t) return;
+    var a = t.hasAttribute("data-rf") ? "data-rf" : "data-ro", v = t.getAttribute(a);
+    if (a === "data-rf") rF = v; else rO = v;
+    renderRoutines(); var n = $("[" + a + '="' + v.replace(/"/g, "&quot;") + '"]'); if (n) n.focus();
+  });
+
+  /* ---------- activity ---------- */
+  function renderActivity() {
+    var A = D.activity, types = A.types, mx = 1;
+    A.weeks.forEach(function (w) { var s = w.slice(1).reduce(function (a, b) { return a + b; }, 0); if (s > mx) mx = s; });
+    var bars = A.weeks.map(function (w) {
+      var s = w.slice(1).reduce(function (a, b) { return a + b; }, 0), d = new Date(w[0] + "T00:00:00Z");
+      var tip = "Week of " + d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) + ": " + s + " merged";
+      return '<li class="wk" title="' + esc(tip) + '"><span class="wk-bar" style="height:' + Math.max(2, Math.round(s / mx * 100)) + '%"></span><span class="sr">' + esc(tip) + "</span></li>";
+    }).join("");
+    var mon = {}; A.weeks.forEach(function (w) { var k = w[0].slice(0, 7); mon[k] = (mon[k] || 0) + w.slice(1).reduce(function (a, b) { return a + b; }, 0); });
+    var tt = types.map(function (t, i) { return [t, A.weeks.reduce(function (a, w) { return a + w[i + 1]; }, 0)]; });
+    var tf = state.act || "";
+    var ms = A.milestones.filter(function (m) { return !tf || m[1] === tf; }).slice().reverse();
+    var mtypes = Array.from(new Set(A.milestones.map(function (m) { return m[1]; })));
+    $("#panel-activity").innerHTML = '<div class="bd-head"><h1>Activity</h1><span class="bd-st">builds, pull requests and audits since September</span></div>' +
+      '<div class="kpis">' + A.kpi.map(function (k) { return '<div class="kpi"><b>' + k[1] + "</b><span>" + esc(k[0]) + "</span></div>"; }).join("") + "</div>" +
+      '<div class="sec"><h2>Merged pull requests per week</h2><p>' + A.weeks.length + " weeks. Busiest weeks are the studio-site launch push and the repo consolidation audit.</p><ol class=\"wks\" aria-label=\"Merged pull requests per week\">" + bars + "</ol>" +
+      '<div class="tscroll"><table><thead><tr><th scope="col">Month</th><th scope="col">Merged</th></tr></thead><tbody>' + Object.keys(mon).sort().filter(function (k) { return mon[k] > 0; }).map(function (k) { return '<tr><th scope="row">' + new Date(k + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) + "</th><td>" + mon[k] + "</td></tr>"; }).join("") + "</tbody></table></div></div>" +
+      '<div class="sec"><h2>By project type</h2><div class="chips">' + tt.map(function (t) { return '<span class="chip">' + esc(t[0]) + " · " + t[1] + "</span>"; }).join("") + "</div></div>" +
+      '<div class="sec"><h2>Timeline</h2><div class="bar" role="group" aria-label="Filter by project type"><span class="bar-label">Type</span><button type="button" class="pill" data-af="" aria-pressed="' + (tf === "") + '">All</button>' +
+      mtypes.map(function (t) { return '<button type="button" class="pill" data-af="' + esc(t) + '" aria-pressed="' + (tf === t) + '">' + esc(t) + "</button>"; }).join("") + "</div>" +
+      '<div class="tscroll"><table><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Kind</th><th scope="col">What</th></tr></thead><tbody>' +
+      ms.map(function (m) { return "<tr><td>" + new Date(m[0] + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) + "</td><td>" + esc(m[1]) + '</td><td class="k-' + m[2].toLowerCase() + '">' + m[2] + "</td><td>" + esc(m[3]) + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+  }
+  $("#panel-activity").addEventListener("click", function (e) {
+    var t = e.target.closest("[data-af]"); if (!t) return;
+    state.act = t.getAttribute("data-af"); renderActivity(); var n = $("[data-af=\"" + state.act.replace(/"/g, "&quot;") + "\"]"); if (n) n.focus();
+  });
+
   /* ---------- team ---------- */
   function renderTeam() {
     $("#panel-team").innerHTML = '<div class="bd-head"><h1>Bot team</h1><span class="bd-st">roles and model routing</span></div>' +
       '<div class="two"><div class="sec"><h2>Roles</h2><p>' + esc(P.bots.blurb) + "</p>" + diagram(P.bots.diagram) + "</div>" +
       '<div class="sec"><h2>CLI-first</h2><p>' + esc(P.cli.blurb) + "</p>" + diagram(P.cli.diagram) + "</div></div>" +
-      '<div class="sec"><h2>Who does what</h2><div class="tscroll"><table><thead><tr><th scope="col">Bot</th><th scope="col">Job</th><th scope="col">Runs on</th><th scope="col">Reason code</th></tr></thead><tbody>' +
-      D.bots.map(function (b) { return '<tr><th scope="row">' + esc(b[0]) + "</th><td>" + esc(b[1]) + "</td><td>" + esc(b[2]) + "</td><td>" + esc(b[3]) + "</td></tr>"; }).join("") + "</tbody></table></div></div>" +
+      '<div class="sec"><h2>The team: ' + D.bots.length + ' bots</h2><p>Roles only. Each bot has one lane and hands work on through Zaphod or directly to the next bot.</p><div class="tscroll"><table><thead><tr><th scope="col">Bot</th><th scope="col">Role</th><th scope="col">Hands work to</th></tr></thead><tbody>' +
+      D.bots.map(function (b) { return '<tr><th scope="row">' + esc(b[0]) + "</th><td>" + esc(b[1]) + "</td><td>" + esc(b[2]) + "</td></tr>"; }).join("") + "</tbody></table></div></div>" +
       '<div class="sec"><h2>Model routing by job</h2><div class="tscroll"><table><thead><tr><th scope="col">Job</th><th scope="col">Goes to</th><th scope="col">Note</th></tr></thead><tbody>' +
       D.routing.map(function (r) { return '<tr><th scope="row">' + esc(r[0]) + "</th><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
   }
@@ -195,7 +245,7 @@
     });
   });
 
-  renderBoard(); renderProjects(); renderTools(); renderPipeline(); renderTeam();
+  renderBoard(); renderProjects(); renderTools(); renderPipeline(); renderRoutines(); renderActivity(); renderTeam();
   var h = location.hash.slice(1);
   if (tabs.some(function (t) { return t.getAttribute("data-tab") === h; })) select(h);
 })();
